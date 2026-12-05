@@ -1,0 +1,95 @@
+# Lint, types and tests for the backend and the frontend, the npm audit, and the
+# image build. The tests use their own stand-in for Sentrara, so no job needs a
+# secret or a running Sentrara.
+
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_FROZEN: "1"
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+        env:
+          POSTGRES_PASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 20
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGPASSWORD: ci-${{ github.run_id }}-${{ github.run_attempt }}
+      LENDER_OWNER_DB_PASSWORD: ci-owner-${{ github.run_id }}-${{ github.run_attempt }}
+      LENDER_APP_DB_PASSWORD: ci-app-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+          enable-cache: false
+      - name: Lint and types
+        run: |
+          uv sync --extra dev
+          uv run --no-sync ruff check .
+          uv run --no-sync ruff format --check .
+          uv run --no-sync mypy lender tests
+      - name: Database, migrations and tests
+        run: |
+          # Not every runner image carries psql.
+          command -v psql >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq postgresql-client; }
+          psql -v ON_ERROR_STOP=1 --no-psqlrc -q -f infra/provision.sql
+          LENDER_DATABASE_URL="postgresql+asyncpg://lender_owner:${LENDER_OWNER_DB_PASSWORD}@127.0.0.1:5432/lender" \
+            uv run --no-sync alembic upgrade head
+          LENDER_DATABASE_URL="postgresql+asyncpg://lender_app:${LENDER_APP_DB_PASSWORD}@127.0.0.1:5432/lender" \
+            uv run --no-sync pytest --cov
+
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: web/.nvmrc
+          package-manager-cache: false
+      - name: Types, lint, tests, build, audit
+        working-directory: web
+        run: |
+          npm ci --no-fund
+          npm run typecheck
+          npm run lint
+          npm test
+          npm run build
+          npm audit
+
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image
+        run: docker build -t sentrara-demo-lender:ci .

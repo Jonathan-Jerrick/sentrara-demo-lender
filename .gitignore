@@ -1,0 +1,16 @@
+.env
+.venv/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+web/node_modules/
+web/dist/
+web/coverage/
+web/*.tsbuildinfo
+.DS_Store
