@@ -1,6 +1,7 @@
 # Lint, types and tests for the backend and the frontend, the npm audit, and the
 # image build. The tests use their own stand-in for Sentrara, so no job needs a
-# secret or a running Sentrara.
+# secret or a running Sentrara. A v* tag also publishes the image to GitHub's
+# container registry, with the job's own token.
 
 name: ci
 
@@ -93,3 +94,31 @@ jobs:
           persist-credentials: false
       - name: Build the image
         run: docker build -t sentrara-demo-lender:ci .
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [backend, frontend, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/jonathan-jerrick/sentrara-demo-lender
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and push, then name the digest
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx build --platform linux/amd64 --push --provenance=false \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --metadata-file "$RUNNER_TEMP/meta.json" -t "$IMAGE:$TAG" .
+          digest=$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/meta.json")
+          echo "$IMAGE@$digest" | tee -a "$GITHUB_STEP_SUMMARY"
+          docker logout ghcr.io
