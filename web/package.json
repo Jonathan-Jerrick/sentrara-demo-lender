@@ -14,7 +14,7 @@
   "dependencies": {
     "@tailwindcss/vite": "^4.3.3",
     "react": "19.2.0",
-    "react-dom": "19.2.0",
+    "react-dom": "19.3.1",
     "tailwindcss": "^4.3.3"
   },
   "devDependencies": {
@@ -24,7 +24,7 @@
     "@testing-library/react": "16.3.3",
     "@testing-library/user-event": "14.6.13",
     "@types/react": "19.2.0",
-    "@types/react-dom": "19.2.0",
+    "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "5.0.4",
     "@vitest/coverage-v8": "5.1.2",
     "eslint": "10.16.0",
