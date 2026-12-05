@@ -24,7 +24,7 @@ dev = [
   "pytest-cov==7.1.0",
   "pytest-randomly==5.1.0",
   "time-machine==3.6.0",
-  "ruff==0.15.4",
+  "ruff==0.17.6",
   "mypy==1.19.0",
 ]
 
