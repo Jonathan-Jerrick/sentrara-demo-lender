@@ -130,6 +130,8 @@ export default function App() {
   const [report, setReport] = useState<ReportState>({ status: null, report: null })
   const [limited, setLimited] = useState<{ message: string; until: string } | null>(null)
   const [sending, setSending] = useState(false)
+  // A new chat starts with an empty composer.
+  const [chat, setChat] = useState(0)
   const [failure, setFailure] = useState<string | null>(null)
   const [erased, setErased] = useState<string | null>(null)
   const [erasing, setErasing] = useState(false)
@@ -233,7 +235,6 @@ export default function App() {
     const now = new Date().toISOString()
     let userId = `pending-${now}`
     let replyId = `reply-${now}`
-    let refused = false
     let accepted = false
     setMessages((m) => [
       ...m,
@@ -269,7 +270,6 @@ export default function App() {
           update(replyId, { id: event.data.message_id, finish_reason: event.data.finish_reason })
           replyId = event.data.message_id
         } else if (event.event === 'refused') {
-          refused = true
           update(userId, {
             call_id: event.data.call_id,
             refusal: { code: event.data.code, message: event.data.message, retry_at: event.data.retry_at,
@@ -288,7 +288,8 @@ export default function App() {
       void refresh()
       if (recheck.current) clearTimeout(recheck.current)
       recheck.current = setTimeout(() => void refresh(), ALLOWANCE_RECHECK_MS)
-      return !refused
+      // Answered or refused, the message is in the chat now.
+      return true
     } catch (error) {
       const problem = error as ApiError
       if (accepted) {
@@ -306,7 +307,8 @@ export default function App() {
       } else {
         setFailure(problem.message)
       }
-      return false
+      // In the chat only if the server took it; otherwise it stays to be sent again.
+      return accepted
     } finally {
       setSending(false)
     }
@@ -321,6 +323,7 @@ export default function App() {
         onNewChat={async () => {
           await post('/api/conversations')
           setMessages([])
+          setChat((n) => n + 1)
         }}
       />
       <div className="mx-auto grid w-full max-w-6xl gap-4 px-4 pb-6 sm:px-6 lg:grid-cols-[1fr_300px]">
@@ -351,7 +354,7 @@ export default function App() {
           {failure && <p className="text-sm text-clay" role="alert">{failure}</p>}
           {/* Hidden, not unmounted, so a draft survives an erase that fails. */}
           <div hidden={erasing}>
-            <ComposerBox state={state} max={session.max_message_chars} sending={sending} onSend={ask} />
+            <ComposerBox key={chat} state={state} max={session.max_message_chars} sending={sending} onSend={ask} />
           </div>
         </main>
         <aside className="flex flex-col gap-4">

@@ -33,7 +33,7 @@ test('a draft typed while the last message is sending survives its success', asy
   expect(box).toHaveValue('And the fee?')
 })
 
-test('an unchanged draft is cleared on success and kept on a refusal', async () => {
+test('an unchanged draft is cleared once it is in the chat and kept when it never got there', async () => {
   const { box, answer } = composer()
   await userEvent.type(box, 'When is my EMI due?{Enter}')
   await answer(true)

@@ -10,6 +10,7 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
+import httpx
 import orjson
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -567,12 +568,27 @@ async def consent(body: ConsentIn, borrower: BorrowerDep, session: SessionDep) -
 # ---------------------------------------------------------------------------
 
 
+_DATA_REQUEST_WORDING = {
+    "conflict": "You already have a request like this open. Its status shows here once it's decided.",
+    "not_found": "We don't hold any data about you yet.",
+}
+
+
+def _data_request_refused(answered: httpx.Response) -> HTTPException:
+    code = str((answered.json().get("error") or {}).get("code") or "error")
+    fallback = _DATA_REQUEST_WORDING.get(
+        code, "We couldn't file that request just now. Please try again later."
+    )
+    return HTTPException(
+        status_code=answered.status_code, detail=gateway.borrower_message(code, "", fallback)
+    )
+
+
 @router.post("/my-data/report", status_code=201)
 async def ask_for_report(borrower: BorrowerDep, session: SessionDep) -> dict[str, Any]:
     answered = await gateway.data_request(borrower, "access")
     if answered.status_code != 201:
-        message = answered.json().get("error", {}).get("message", "Please try again later.")
-        raise HTTPException(status_code=answered.status_code, detail=message)
+        raise _data_request_refused(answered)
     filed = answered.json()
     session.add(
         DataRequest(id=filed["id"], borrower_id=borrower.id, type="access", status=filed["status"])
@@ -624,8 +640,7 @@ async def erase(borrower: BorrowerDep, session: SessionDep, response: Response) 
     conversation, message, dispute and report, and the borrower itself."""
     answered = await gateway.data_request(borrower, "erasure")
     if answered.status_code != 201:
-        message = answered.json().get("error", {}).get("message", "Please try again later.")
-        raise HTTPException(status_code=answered.status_code, detail=message)
+        raise _data_request_refused(answered)
     reference = answered.json()["id"]
     await session.execute(delete(Borrower).where(Borrower.id == borrower.id))
     clear_borrower(response)
