@@ -1,13 +1,14 @@
 # Lint, types and tests for the backend and the frontend, the npm audit, and the
 # image build. The tests use their own stand-in for Sentrara, so no job needs a
 # secret or a running Sentrara. A v* tag also publishes the image to GitHub's
-# container registry, with the job's own token.
+# container registry, with the job's own token. Runs on pull requests to main,
+# pushes to main and v* tags, never on other branches' pushes.
 
 name: ci
 
 on:
   push:
-    branches: ["**"]
+    branches: [main]
     tags: ["v*"]
   pull_request:
     branches: [main]
@@ -17,7 +18,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # A newer push to a pull request replaces its run; main and tags always finish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   UV_FROZEN: "1"

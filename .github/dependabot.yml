@@ -1,35 +1,97 @@
-# Weekly updates, each a pull request that must pass ci.yml. A release must be
-# a week old before it is proposed, so a hijacked release has time to be pulled.
+# Monthly. Per ecosystem: one pull request for minor and patch releases, one
+# for major releases, one for security fixes; each runs ci.yml once. A release
+# must be a week old before it is proposed, so a hijacked one has time to be
+# pulled. Postgres, Node and Python move to a new release line deliberately,
+# never from a bot; Python's 3.x lines count as minor to Dependabot, so minor
+# is ignored for it too.
 
 version: 2
 updates:
   - package-ecosystem: uv
     directories: [/]
     schedule:
-      interval: weekly
+      interval: monthly
     cooldown:
       default-days: 7
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      major:
+        patterns: ["*"]
+        update-types: [major]
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
   - package-ecosystem: npm
     directories: [/web]
     schedule:
-      interval: weekly
+      interval: monthly
     cooldown:
       default-days: 7
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      major:
+        patterns: ["*"]
+        update-types: [major]
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
   - package-ecosystem: docker
     directories: [/]
     schedule:
-      interval: weekly
+      interval: monthly
     cooldown:
       default-days: 7
+    ignore:
+      - dependency-name: node
+        update-types: [version-update:semver-major]
+      - dependency-name: python
+        update-types: [version-update:semver-major, version-update:semver-minor]
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      major:
+        patterns: ["*"]
+        update-types: [major]
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
   - package-ecosystem: docker-compose
     directories: [/]
     schedule:
-      interval: weekly
+      interval: monthly
     cooldown:
       default-days: 7
+    ignore:
+      - dependency-name: postgres
+        update-types: [version-update:semver-major]
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      major:
+        patterns: ["*"]
+        update-types: [major]
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
   - package-ecosystem: github-actions
     directories: [/]
     schedule:
-      interval: weekly
+      interval: monthly
     cooldown:
       default-days: 7
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      major:
+        patterns: ["*"]
+        update-types: [major]
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
