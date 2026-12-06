@@ -132,7 +132,8 @@ export function ComposerBox({
         event.preventDefault()
         // Enter submits the form even while the Send button is disabled.
         if (sending || !text.trim() || over) return
-        // Kept on a refusal, so a message too long to check can be shortened;
+        // Cleared once the message is in the chat, answered or refused; kept
+        // when it never got there (too long to check, the network failed),
         // and kept if it was edited while this one was sending.
         const submitted = text
         if (await onSend(submitted.trim())) setText((current) => (current === submitted ? '' : current))

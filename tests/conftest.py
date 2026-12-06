@@ -50,8 +50,8 @@ class FakeSentrara:
         self.cut = 0
         # Answer whole, as Sentrara replays an answer it kept.
         self.whole = False
-        # A data request Sentrara refuses: (status, message).
-        self.data_refuse: tuple[int, str] | None = None
+        # A data request Sentrara refuses: (status, code, message).
+        self.data_refuse: tuple[int, str, str] | None = None
 
     def bodies(self, path: str) -> list[dict[str, Any]]:
         return [orjson.loads(r.content) for r in self.requests if r.url.path == path]
@@ -118,8 +118,8 @@ class FakeSentrara:
             return httpx.Response(404, json={"error": {"message": "No dispute"}})
         if path.endswith("/data-requests"):
             if self.data_refuse:
-                status, message = self.data_refuse
-                return httpx.Response(status, json={"error": {"message": message}})
+                status, code, message = self.data_refuse
+                return httpx.Response(status, json={"error": {"code": code, "message": message}})
             kind = orjson.loads(request.content)["type"]
             self.requests_opened.append(kind)
             rid = f"r-{len(self.requests_opened)}"

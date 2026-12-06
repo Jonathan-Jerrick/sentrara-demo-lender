@@ -10,6 +10,7 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
+import httpx
 import orjson
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -84,8 +85,8 @@ def _message_view(message: Message, dispute: Dispute | None) -> dict[str, Any]:
         "redacted_types": [k for k in message.redacted_types.split(",") if k],
         "sources": message.sources,
         "refusal": {
-            "code": message.refusal_code,
-            "message": message.refusal_message,
+            "code": gateway.public_code(message.refusal_code or ""),
+            "message": gateway.wording(message.refusal_code or "", message.refusal_message or ""),
             "retry_at": message.retry_at.isoformat() if message.retry_at else None,
             "resets_on": message.resets_on,
         }
@@ -308,8 +309,8 @@ async def _replay(borrower: Borrower, mine: Message, reply: Message | None) -> A
             "refused",
             {
                 "status": 403 if mine.outcome == "blocked" else 429,
-                "code": mine.refusal_code,
-                "message": mine.refusal_message,
+                "code": gateway.public_code(mine.refusal_code or ""),
+                "message": gateway.wording(mine.refusal_code or "", mine.refusal_message or ""),
                 "call_id": mine.call_id,
                 "retry_at": mine.retry_at.isoformat() if mine.retry_at else None,
                 "resets_on": mine.resets_on,
@@ -567,12 +568,26 @@ async def consent(body: ConsentIn, borrower: BorrowerDep, session: SessionDep) -
 # ---------------------------------------------------------------------------
 
 
+_DATA_REQUEST_WORDING = {
+    "conflict": "You already have a request like this open.",
+    "not_found": "We don't hold any data about you yet.",
+}
+
+
+def _data_request_refused(answered: httpx.Response) -> HTTPException:
+    code = str((answered.json().get("error") or {}).get("code") or "error")
+    gateway.logger.warning("sentrara refused the data request: %s", code)
+    detail = _DATA_REQUEST_WORDING.get(
+        code, "We couldn't file that request just now. Please try again later."
+    )
+    return HTTPException(status_code=answered.status_code, detail=detail)
+
+
 @router.post("/my-data/report", status_code=201)
 async def ask_for_report(borrower: BorrowerDep, session: SessionDep) -> dict[str, Any]:
     answered = await gateway.data_request(borrower, "access")
     if answered.status_code != 201:
-        message = answered.json().get("error", {}).get("message", "Please try again later.")
-        raise HTTPException(status_code=answered.status_code, detail=message)
+        raise _data_request_refused(answered)
     filed = answered.json()
     session.add(
         DataRequest(id=filed["id"], borrower_id=borrower.id, type="access", status=filed["status"])
@@ -624,8 +639,7 @@ async def erase(borrower: BorrowerDep, session: SessionDep, response: Response) 
     conversation, message, dispute and report, and the borrower itself."""
     answered = await gateway.data_request(borrower, "erasure")
     if answered.status_code != 201:
-        message = answered.json().get("error", {}).get("message", "Please try again later.")
-        raise HTTPException(status_code=answered.status_code, detail=message)
+        raise _data_request_refused(answered)
     reference = answered.json()["id"]
     await session.execute(delete(Borrower).where(Borrower.id == borrower.id))
     clear_borrower(response)

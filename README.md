@@ -19,8 +19,10 @@ into it.
   documents they were drawn from.
 - **See personal data handled.** Share a PAN or Aadhaar number and the app says
   it was removed before the message reached the assistant.
-- **Dispute a refusal.** A refused message shows Sentrara's reason and a
-  "This was a mistake" button. The dispute's status updates in the chat.
+- **Dispute a refusal.** A message a policy refused shows the policy's own
+  message and a "This was a mistake" button. The dispute's status updates in
+  the chat. Errors meant for the company's staff (a provider key, a budget, an
+  outage) are shown to the borrower in plain words instead.
 - **Watch the monthly allowance.** A meter shows tokens used and left, what used
   them, and tips. The composer closes when the allowance or a suspension says
   so, with the time it ends.

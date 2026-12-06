@@ -550,18 +550,110 @@ async def test_a_refused_message_sent_again_is_answered_from_what_was_recorded(
 
 
 @pytest.mark.parametrize("route", ["/api/my-data/report", "/api/my-data/erase"])
-async def test_a_data_request_sentrara_refuses_passes_its_reason_on(
+async def test_a_data_request_sentrara_refuses_is_explained_in_the_borrowers_words(
     clean: None, sentrara: FakeSentrara, route: str
 ) -> None:
-    sentrara.data_refuse = (409, "A request like this is already open.")
+    sentrara.data_refuse = (409, "conflict", "This customer already has an open access request.")
     async with browser() as http:
         await borrower(http)
         refused = await http.post(route)
         kept = await http.get("/api/session")
     assert refused.status_code == 409
-    assert "already open" in refused.text
+    assert refused.json()["error"]["message"] == "You already have a request like this open."
+    assert "customer" not in refused.text
     # Nothing was erased here when Sentrara did not accept the request.
     assert kept.json().get("borrower") is not None
+
+
+OPERATOR_TEXT = [
+    (
+        400,
+        "no_provider_configured",
+        "No openai key is connected to this application. An Admin can add one in the application's settings.",
+    ),
+    (
+        502,
+        "provider_key_refused",
+        "The Groq key connected to this application was refused. An Admin can update it in the application's settings.",
+    ),
+    (
+        402,
+        "budget_exhausted",
+        "This application has spent $5 of its $5 monthly cap. An Admin can raise the budget in the application's settings.",
+    ),
+    (
+        503,
+        "upstream_unavailable",
+        "Groq, the provider connected to this application, could not be asked which models it serves.",
+    ),
+    (500, "internal_error", "Unexpected error."),
+]
+
+
+@pytest.mark.parametrize(("status", "code", "message"), OPERATOR_TEXT)
+async def test_operator_text_is_never_shown_to_a_borrower(
+    clean: None,
+    sentrara: FakeSentrara,
+    caplog: pytest.LogCaptureFixture,
+    status: int,
+    code: str,
+    message: str,
+) -> None:
+    sentrara.refuse = (status, {"code": code, "message": message}, {})
+    with caplog.at_level("WARNING", logger="lender.gateway"):
+        async with browser() as http:
+            await borrower(http)
+            refused = next(d for k, d in await say(http, "When is my EMI due?") if k == "refused")
+            shown = (await http.get("/api/conversation")).json()
+    # The browser is not told which operator problem it was.
+    assert refused["code"] == "unavailable"
+    assert refused["message"] == (
+        "The assistant isn't available right now. Please try again in a few minutes."
+    )
+    assert "Admin" not in orjson.dumps(shown).decode()
+    # The code is logged; neither Sentrara's text nor the borrower's is.
+    assert code in caplog.text
+    assert message not in caplog.text and "EMI" not in caplog.text
+
+
+async def test_a_refusal_saved_with_operator_text_is_shown_in_plain_words(
+    clean: None, sentrara: FakeSentrara
+) -> None:
+    sentrara.refuse = (403, {"code": "policy_blocked", "message": "Not this one."}, {})
+    async with browser() as http:
+        await borrower(http)
+        await say(http, "hello")
+        # As a refusal was stored before borrowers got their own wording.
+        async with session_scope() as db:
+            await db.execute(
+                update(Message)
+                .where(Message.refusal_code.is_not(None))
+                .values(
+                    refusal_code="no_provider_configured",
+                    refusal_message="No openai key is connected. An Admin can add one.",
+                )
+            )
+        shown = (await http.get("/api/conversation")).json()
+    (refusal,) = [m["refusal"] for m in shown["messages"] if m["refusal"]]
+    assert refusal["code"] == "unavailable"
+    assert refusal["message"] == (
+        "The assistant isn't available right now. Please try again in a few minutes."
+    )
+
+
+async def test_a_rate_limit_on_the_apps_key_is_worded_for_the_borrower(
+    clean: None, sentrara: FakeSentrara
+) -> None:
+    sentrara.refuse = (
+        429,
+        {"code": "rate_limited", "message": "Rate limit of 600 requests/minute exceeded."},
+        {"retry-after": "5"},
+    )
+    async with browser() as http:
+        await borrower(http)
+        refused = next(d for k, d in await say(http, "hello") if k == "refused")
+    assert refused["message"] == "You're sending messages quickly. Please wait a minute."
+    assert refused["retry_at"] is not None
 
 
 async def test_the_app_starts_and_stops_its_sweeper_and_clients() -> None:
