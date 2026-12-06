@@ -30,7 +30,10 @@ _client: httpx.AsyncClient | None = None
 _CUSTOMER_WORDED = frozenset({"policy_blocked", "allowance_exhausted", "customer_suspended"})
 UNAVAILABLE = "The assistant isn't available right now. Please try again in a few minutes."
 _BORROWER_WORDING = {
-    "rate_limited": "Too many messages at once. Please wait a moment and try again.",
+    "unavailable": UNAVAILABLE,
+    "unreachable": UNAVAILABLE,
+    # The same words as this app's own per-minute limit.
+    "rate_limited": "You're sending messages quickly. Please wait a minute.",
     "busy": "The assistant is busy right now. Please try again in a moment.",
     "idempotency_key_in_progress": (
         "Your last message is still being answered. Please wait a moment and try again."
@@ -40,13 +43,25 @@ _BORROWER_WORDING = {
 }
 
 
-def borrower_message(code: str, message: str, fallback: str = UNAVAILABLE) -> str:
-    """What a borrower sees for one of Sentrara's errors. Only the code is logged:
-    the text can carry operator detail, and the borrower's own words never are."""
-    logger.warning("sentrara refused the request: %s", code)
+def public_code(code: str) -> str:
+    """The code the browser is given: an operator's (which key, which budget) is
+    not the borrower's business, so it arrives as `unavailable`."""
+    return code if code in _CUSTOMER_WORDED or code in _BORROWER_WORDING else "unavailable"
+
+
+def wording(code: str, message: str) -> str:
+    """What a borrower sees for one of Sentrara's errors, also for one saved
+    before this wording existed."""
     if code in _CUSTOMER_WORDED and message:
         return message
-    return _BORROWER_WORDING.get(code, fallback)
+    return _BORROWER_WORDING.get(code, UNAVAILABLE)
+
+
+def refusal_of(status: int, code: str, message: str, call_id: str | None, **rest: Any) -> Refused:
+    # Only the code is logged: the text can carry operator detail, and the
+    # borrower's own words never are.
+    logger.warning("sentrara refused the request: %s", code)
+    return Refused(status, public_code(code), wording(code, message), call_id, **rest)
 
 
 def client() -> httpx.AsyncClient:
@@ -123,12 +138,11 @@ _WAITS = 5
 def _refusal(response: httpx.Response, body: dict[str, Any]) -> Refused:
     error = body.get("error") or {}
     retry = response.headers.get("retry-after")
-    code = str(error.get("code") or "error")
-    return Refused(
-        status=response.status_code,
-        code=code,
-        message=borrower_message(code, str(error.get("message") or "")),
-        call_id=response.headers.get("x-sentrara-call-id"),
+    return refusal_of(
+        response.status_code,
+        str(error.get("code") or "error"),
+        str(error.get("message") or ""),
+        response.headers.get("x-sentrara-call-id"),
         retry_after_s=int(retry) if retry and retry.isdigit() else None,
         resets_on=error.get("resets_on"),
     )
@@ -230,7 +244,7 @@ async def chat(
             httpx.TimeoutException,
         ):
             if attempt == 1:
-                yield Refused(503, "unreachable", borrower_message("unreachable", ""), None)
+                yield refusal_of(503, "unreachable", "", None)
                 return
             attempt += 1
 

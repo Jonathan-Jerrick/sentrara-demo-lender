@@ -321,9 +321,10 @@ export default function App() {
       <Header
         busy={sending || erasing}
         onNewChat={async () => {
+          // Emptied at once, so a draft typed while the new chat is made is kept.
+          setChat((n) => n + 1)
           await post('/api/conversations')
           setMessages([])
-          setChat((n) => n + 1)
         }}
       />
       <div className="mx-auto grid w-full max-w-6xl gap-4 px-4 pb-6 sm:px-6 lg:grid-cols-[1fr_300px]">

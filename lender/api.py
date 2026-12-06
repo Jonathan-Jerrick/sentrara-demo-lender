@@ -85,8 +85,8 @@ def _message_view(message: Message, dispute: Dispute | None) -> dict[str, Any]:
         "redacted_types": [k for k in message.redacted_types.split(",") if k],
         "sources": message.sources,
         "refusal": {
-            "code": message.refusal_code,
-            "message": message.refusal_message,
+            "code": gateway.public_code(message.refusal_code or ""),
+            "message": gateway.wording(message.refusal_code or "", message.refusal_message or ""),
             "retry_at": message.retry_at.isoformat() if message.retry_at else None,
             "resets_on": message.resets_on,
         }
@@ -309,8 +309,8 @@ async def _replay(borrower: Borrower, mine: Message, reply: Message | None) -> A
             "refused",
             {
                 "status": 403 if mine.outcome == "blocked" else 429,
-                "code": mine.refusal_code,
-                "message": mine.refusal_message,
+                "code": gateway.public_code(mine.refusal_code or ""),
+                "message": gateway.wording(mine.refusal_code or "", mine.refusal_message or ""),
                 "call_id": mine.call_id,
                 "retry_at": mine.retry_at.isoformat() if mine.retry_at else None,
                 "resets_on": mine.resets_on,
@@ -569,19 +569,18 @@ async def consent(body: ConsentIn, borrower: BorrowerDep, session: SessionDep) -
 
 
 _DATA_REQUEST_WORDING = {
-    "conflict": "You already have a request like this open. Its status shows here once it's decided.",
+    "conflict": "You already have a request like this open.",
     "not_found": "We don't hold any data about you yet.",
 }
 
 
 def _data_request_refused(answered: httpx.Response) -> HTTPException:
     code = str((answered.json().get("error") or {}).get("code") or "error")
-    fallback = _DATA_REQUEST_WORDING.get(
+    gateway.logger.warning("sentrara refused the data request: %s", code)
+    detail = _DATA_REQUEST_WORDING.get(
         code, "We couldn't file that request just now. Please try again later."
     )
-    return HTTPException(
-        status_code=answered.status_code, detail=gateway.borrower_message(code, "", fallback)
-    )
+    return HTTPException(status_code=answered.status_code, detail=detail)
 
 
 @router.post("/my-data/report", status_code=201)

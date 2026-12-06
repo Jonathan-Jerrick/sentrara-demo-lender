@@ -559,9 +559,7 @@ async def test_a_data_request_sentrara_refuses_is_explained_in_the_borrowers_wor
         refused = await http.post(route)
         kept = await http.get("/api/session")
     assert refused.status_code == 409
-    assert refused.json()["error"]["message"] == (
-        "You already have a request like this open. Its status shows here once it's decided."
-    )
+    assert refused.json()["error"]["message"] == "You already have a request like this open."
     assert "customer" not in refused.text
     # Nothing was erased here when Sentrara did not accept the request.
     assert kept.json().get("borrower") is not None
@@ -607,7 +605,8 @@ async def test_operator_text_is_never_shown_to_a_borrower(
             await borrower(http)
             refused = next(d for k, d in await say(http, "When is my EMI due?") if k == "refused")
             shown = (await http.get("/api/conversation")).json()
-    assert refused["code"] == code
+    # The browser is not told which operator problem it was.
+    assert refused["code"] == "unavailable"
     assert refused["message"] == (
         "The assistant isn't available right now. Please try again in a few minutes."
     )
@@ -615,6 +614,31 @@ async def test_operator_text_is_never_shown_to_a_borrower(
     # The code is logged; neither Sentrara's text nor the borrower's is.
     assert code in caplog.text
     assert message not in caplog.text and "EMI" not in caplog.text
+
+
+async def test_a_refusal_saved_with_operator_text_is_shown_in_plain_words(
+    clean: None, sentrara: FakeSentrara
+) -> None:
+    sentrara.refuse = (403, {"code": "policy_blocked", "message": "Not this one."}, {})
+    async with browser() as http:
+        await borrower(http)
+        await say(http, "hello")
+        # As a refusal was stored before borrowers got their own wording.
+        async with session_scope() as db:
+            await db.execute(
+                update(Message)
+                .where(Message.refusal_code.is_not(None))
+                .values(
+                    refusal_code="no_provider_configured",
+                    refusal_message="No openai key is connected. An Admin can add one.",
+                )
+            )
+        shown = (await http.get("/api/conversation")).json()
+    (refusal,) = [m["refusal"] for m in shown["messages"] if m["refusal"]]
+    assert refusal["code"] == "unavailable"
+    assert refusal["message"] == (
+        "The assistant isn't available right now. Please try again in a few minutes."
+    )
 
 
 async def test_a_rate_limit_on_the_apps_key_is_worded_for_the_borrower(
@@ -628,7 +652,7 @@ async def test_a_rate_limit_on_the_apps_key_is_worded_for_the_borrower(
     async with browser() as http:
         await borrower(http)
         refused = next(d for k, d in await say(http, "hello") if k == "refused")
-    assert refused["message"] == "Too many messages at once. Please wait a moment and try again."
+    assert refused["message"] == "You're sending messages quickly. Please wait a minute."
     assert refused["retry_at"] is not None
 
 
