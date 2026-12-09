@@ -72,8 +72,8 @@ def create_app() -> FastAPI:
             issue_csrf(response)
         for name, value in HEADERS.items():
             response.headers[name] = value
-        if request.url.scheme == "https":
-            response.headers["Strict-Transport-Security"] = "max-age=31536000"
+        # Strict-Transport-Security is Caddy's alone: it terminates TLS, and a
+        # second copy from here made two headers on every answer.
         return response
 
     web_root = get_settings().web_root
