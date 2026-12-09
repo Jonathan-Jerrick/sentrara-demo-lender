@@ -78,6 +78,15 @@ def test_production_refuses_unsafe_settings() -> None:
     assert Settings(env="development").cookie_name("lender_borrower") == "lender_borrower"
 
 
+async def test_strict_transport_security_is_left_to_caddy() -> None:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=create_app()), base_url="https://test"
+    ) as http:
+        answer = await http.get("/api/nothing-here")
+    assert "strict-transport-security" not in answer.headers
+    assert answer.headers["x-content-type-options"] == "nosniff"
+
+
 async def test_the_site_is_served_and_nothing_outside_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
