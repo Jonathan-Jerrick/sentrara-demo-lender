@@ -12,8 +12,8 @@ from typing import Any
 from urllib.parse import unquote
 
 import httpx
-import orjson
 
+from lender import jsonio
 from lender.config import get_settings
 from lender.documents import Passage
 from lender.models import Borrower
@@ -183,7 +183,7 @@ async def chat(
                     "content-type", ""
                 ).startswith("application/json"):
                     # A retry Sentrara answered from the first attempt: whole, not streamed.
-                    whole = orjson.loads(await response.aread())
+                    whole = jsonio.loads(await response.aread())
                     choice = (whole.get("choices") or [{}])[0]
                     yield Meta(
                         call_id=response.headers.get("x-sentrara-call-id", ""),
@@ -197,8 +197,8 @@ async def chat(
                 if response.status_code != 200:
                     raw = await response.aread()
                     try:
-                        parsed = orjson.loads(raw)
-                    except orjson.JSONDecodeError:
+                        parsed = jsonio.loads(raw)
+                    except jsonio.JSONDecodeError:
                         parsed = {}
                     refused = _refusal(response, parsed if isinstance(parsed, dict) else {})
                     if refused.code == "idempotency_key_in_progress" and waits < _WAITS:
@@ -224,7 +224,7 @@ async def chat(
                     if data == "[DONE]":
                         ended = True
                         break
-                    chunk = orjson.loads(data)
+                    chunk = jsonio.loads(data)
                     for choice in chunk.get("choices") or []:
                         text = (choice.get("delta") or {}).get("content")
                         if text:
