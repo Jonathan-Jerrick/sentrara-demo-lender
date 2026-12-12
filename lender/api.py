@@ -11,14 +11,13 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 import httpx
-import orjson
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lender import documents, gateway, limits, sealing
+from lender import documents, gateway, jsonio, limits, sealing
 from lender.config import get_settings
 from lender.db import SessionDep, session_scope
 from lender.models import Borrower, Conversation, DataRequest, Dispute, Message
@@ -203,7 +202,7 @@ async def conversation(borrower: BorrowerDep, session: SessionDep) -> dict[str, 
 
 
 def _sse(event: str, data: dict[str, Any]) -> bytes:
-    return f"event: {event}\ndata: ".encode() + orjson.dumps(data) + b"\n\n"
+    return f"event: {event}\ndata: ".encode() + jsonio.dumps(data) + b"\n\n"
 
 
 @router.post("/messages", response_model=None)
@@ -621,7 +620,7 @@ async def my_report(borrower: BorrowerDep, session: SessionDep) -> dict[str, Any
                 )
                 request.status = "delivered"
     report = (
-        orjson.loads(
+        jsonio.loads(
             sealing.open_sealed(
                 request.report_ciphertext, request.report_nonce or "", borrower.id, request.id
             )

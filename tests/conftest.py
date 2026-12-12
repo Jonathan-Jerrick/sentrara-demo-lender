@@ -17,13 +17,12 @@ os.environ.setdefault("LENDER_SENTRARA_KEY", "sentrara_test_" + "a" * 40)
 os.environ.setdefault("LENDER_SENTRARA_SMALL_KEY", "sentrara_test_" + "b" * 40)
 
 import httpx
-import orjson
 import pytest
 import pytest_asyncio
 import time_machine
 from sqlalchemy import text
 
-from lender import gateway
+from lender import gateway, jsonio
 from lender.db import dispose, session_scope
 from lender.main import create_app
 
@@ -54,7 +53,7 @@ class FakeSentrara:
         self.data_refuse: tuple[int, str, str] | None = None
 
     def bodies(self, path: str) -> list[dict[str, Any]]:
-        return [orjson.loads(r.content) for r in self.requests if r.url.path == path]
+        return [jsonio.loads(r.content) for r in self.requests if r.url.path == path]
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
@@ -93,7 +92,7 @@ class FakeSentrara:
             else:
                 chunks.append({"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]})
                 end = b"data: [DONE]\n\n"
-            body = b"".join(b"data: " + orjson.dumps(c) + b"\n\n" for c in chunks) + end
+            body = b"".join(b"data: " + jsonio.dumps(c) + b"\n\n" for c in chunks) + end
             return httpx.Response(
                 200,
                 content=body,
@@ -120,7 +119,7 @@ class FakeSentrara:
             if self.data_refuse:
                 status, code, message = self.data_refuse
                 return httpx.Response(status, json={"error": {"code": code, "message": message}})
-            kind = orjson.loads(request.content)["type"]
+            kind = jsonio.loads(request.content)["type"]
             self.requests_opened.append(kind)
             rid = f"r-{len(self.requests_opened)}"
             return httpx.Response(201, json={"id": rid, "type": kind, "status": "pending"})
@@ -201,7 +200,7 @@ def events(raw: str) -> list[tuple[str, dict[str, Any]]]:
     for block in raw.strip().split("\n\n"):
         lines = dict(line.split(": ", 1) for line in block.split("\n") if ": " in line)
         if "event" in lines:
-            out.append((lines["event"], orjson.loads(lines["data"])))
+            out.append((lines["event"], jsonio.loads(lines["data"])))
     return out
 
 

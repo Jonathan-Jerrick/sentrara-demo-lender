@@ -8,11 +8,10 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
-import orjson
 import pytest
 from sqlalchemy import func, select, text, update
 
-from lender import cleanup
+from lender import cleanup, jsonio
 from lender.db import session_scope
 from lender.main import create_app
 from lender.models import Borrower, Conversation, DataRequest, Dispute, Message
@@ -402,7 +401,7 @@ async def test_model_output_is_stored_and_returned_as_text(
         (_, answer) = (await http.get("/api/conversation")).json()["messages"]
     # Text exactly as written: the page renders it as text, never as HTML.
     assert answer["text"] == sentrara.answer
-    assert orjson.dumps(answer).count(b"<script>") == 1
+    assert jsonio.dumps(answer).count(b"<script>") == 1
 
 
 async def test_a_message_sent_again_is_answered_from_the_first_time(
@@ -610,7 +609,7 @@ async def test_operator_text_is_never_shown_to_a_borrower(
     assert refused["message"] == (
         "The assistant isn't available right now. Please try again in a few minutes."
     )
-    assert "Admin" not in orjson.dumps(shown).decode()
+    assert "Admin" not in jsonio.dumps(shown).decode()
     # The code is logged; neither Sentrara's text nor the borrower's is.
     assert code in caplog.text
     assert message not in caplog.text and "EMI" not in caplog.text
